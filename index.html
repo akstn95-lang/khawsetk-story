@@ -240,7 +240,7 @@
 
   <header class="top">
     <div class="brand">
-      <span class="eyebrow">Subject-based Record Assistant · v1.3</span>
+      <span class="eyebrow">Subject-based Record Assistant · v1.4</span>
       <h1>세특 참고용 자기평가서</h1>
       <p>교과 수업·수행평가에서 시작된 나의 탐구 과정을 스스로 되짚어보는 도구</p>
     </div>
@@ -563,21 +563,36 @@
     if(!apiKey){
       throw new Error('API 키가 설정되어 있지 않습니다. 우측 상단 "⚙ API 설정"에서 키를 입력해주세요.');
     }
-    const res = await fetch('https://api.anthropic.com/v1/messages', {
-      method:'POST',
-      headers:{
-        'content-type':'application/json',
-        'x-api-key': apiKey,
-        'anthropic-version':'2023-06-01',
-        'anthropic-dangerous-direct-browser-access':'true'
-      },
-      body: JSON.stringify({
-        model: getModel(),
-        max_tokens: maxTokens || 700,
-        system: systemPrompt,
-        messages:[{role:'user', content: userPrompt}]
-      })
-    });
+    const DEFAULT_MODEL = 'claude-sonnet-5-5';
+    async function post(key, model){
+      return fetch('https://api.anthropic.com/v1/messages', {
+        method:'POST',
+        headers:{
+          'content-type':'application/json',
+          'x-api-key': key,
+          'anthropic-version':'2023-06-01',
+          'anthropic-dangerous-direct-browser-access':'true'
+        },
+        body: JSON.stringify({
+          model: model,
+          max_tokens: maxTokens || 700,
+          system: systemPrompt,
+          messages:[{role:'user', content: userPrompt}]
+        })
+      });
+    }
+    let key = apiKey, model = getModel();
+    let res = await post(key, model);
+    // 저장돼 있던 옛 키가 거절되면 내장 키로 자동 재시도
+    if((res.status===401 || res.status===403) && getEmbeddedKey() && key!==getEmbeddedKey()){
+      key = getEmbeddedKey();
+      res = await post(key, model);
+    }
+    // 모델명이 잘못 저장돼 있으면 기본 모델로 자동 재시도
+    if((res.status===404 || res.status===400) && model!==DEFAULT_MODEL){
+      model = DEFAULT_MODEL;
+      res = await post(key, model);
+    }
     if(!res.ok){
       const t = await res.text().catch(()=> '');
       throw new Error('API 호출에 실패했습니다 (' + res.status + '). API 키/모델명을 확인해주세요.\n' + t.slice(0,200));
